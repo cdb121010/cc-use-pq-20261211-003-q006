@@ -8,12 +8,17 @@ import { inspectArtifact } from './probe/session.mjs';
 import { summary } from './archive/contract.mjs';
 import { compare } from './qualify/matrix.mjs';
 import { runFile, runMatrix, replay, inspect } from './qualify/service.mjs';
+import { runStation, resumeStation } from './station/station.mjs';
+import { admission } from './station/admission.mjs';
 import { GateError, need, int } from './common.mjs';
 
 const help = `供热量测驱动换版台
   node src/main.mjs image NAME
   node src/main.mjs run NAME --plan FILE --store DIR [--deadline N]
   node src/main.mjs matrix NAME NAME [NAME] --plan FILE --store DIR
+  node src/main.mjs station FILE --store DIR [--deadline N]
+  node src/main.mjs resume FILE --store DIR [--deadline N] [--from ID,ID]
+  node src/main.mjs admit ID ID --store DIR
   node src/main.mjs verify ID --store DIR
   node src/main.mjs inspect ID --store DIR [--scenario ID] [--request VERSION]
   node src/main.mjs compare ID ID --store DIR
@@ -30,6 +35,9 @@ const verbs = Object.freeze({
     image: { bounds: [1, 1], options: [] },
     run: { bounds: [1, 1], options: ['store', 'plan', 'deadline'], require: ['store', 'plan'] },
     matrix: { bounds: [2, 3], options: ['store', 'plan', 'deadline'], require: ['store', 'plan'] },
+    station: { bounds: [1, 1], options: ['store', 'deadline'], require: ['store'] },
+    resume: { bounds: [1, 1], options: ['store', 'deadline', 'from'], require: ['store'] },
+    admit: { bounds: [2, 2], options: ['store'], require: ['store'] },
     verify: { bounds: [1, 1], options: ['store'], require: ['store'] },
     inspect: { bounds: [1, 1], options: ['store', 'scenario', 'request'], require: ['store'] },
     compare: { bounds: [2, 2], options: ['store'], require: ['store'] },
@@ -73,6 +81,11 @@ async function handle(action, values, positionals) {
     const settings = { timeoutMs: numberOption(values.deadline, 100, 5000, '探针时间') };
     if (action === 'run') return runFile(ledger, positionals[0], values.plan, settings);
     if (action === 'matrix') return runMatrix(ledger, positionals, values.plan, settings);
+    if (action === 'station') return runStation(ledger, positionals[0], { deadlineMs: settings.timeoutMs });
+    if (action === 'resume') {
+        const from = values.from ? values.from.split(',').map((id) => id.trim()).filter(Boolean) : undefined;
+        return resumeStation(ledger, positionals[0], { deadlineMs: settings.timeoutMs, from });
+    }
     if (action === 'list') return ledger.list({ after: values.after, limit: numberOption(values.limit, 1, 50, '每页条目') });
     if (action === 'locate') return locate(ledger, ...positionals, values.sample);
     if (action === 'code') {
@@ -87,6 +100,10 @@ async function handle(action, values, positionals) {
     if (action === 'coverage') return planCoverage(first.receipt);
     if (action === 'next') return outcomeIndex(first.receipt, numberOption(values.limit, 1, 50, '优先范围'));
     if (action === 'inspect') return inspect(first.receipt, values, first.bytes);
+    if (action === 'admit') {
+        const second = await ledger.read(positionals[1]);
+        return admission(first.receipt, second.receipt);
+    }
     const second = await ledger.read(positionals[1]);
     return compare(first.receipt, second.receipt);
 }

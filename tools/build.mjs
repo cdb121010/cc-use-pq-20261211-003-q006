@@ -16,7 +16,7 @@ need(existing.isDirectory() && !existing.isSymbolicLink() && existing.uid === pr
     'build', '本地构建目录须为本用户拥有的普通目录。');
 const staging = await mkdtemp(join(output, '.native-'));
 const flags = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-O2'];
-const names = ['candidate', 'legacy', 'drift'];
+const names = ['candidate', 'legacy', 'drift', 'laggard'];
 try {
     const probe = join(staging, 'probe');
     execFileSync('cc', [...flags, pathTo('probe.c'), '-ldl', '-o', probe], { stdio: 'inherit' });

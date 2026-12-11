@@ -12,6 +12,7 @@ const scenarios = {
     legacy: ['legacy','legacy','qualified'],
     drift: ['drift','full','rejected'],
     partial: ['candidate','quiet','insufficient'],
+    laggard: ['laggard','full','qualified'],
 };
 
 function must(...argv) {
@@ -50,9 +51,49 @@ async function observe(dir, label) {
 const directory = await mkdtemp(join(tmpdir(), 'heat-accept-'));
 try {
     const selected = process.argv[2];
-    if (selected && Object.hasOwn(scenarios, selected)) await observe(directory, selected);
+    if (selected === 'station') {
+        const started = performance.now();
+        const station = must('station', 'fixtures/station/mixed.json', '--store', directory);
+        const wallMs = Math.ceil(performance.now() - started);
+        assert.equal(station.budget.concurrency, 2);
+        assert.equal(station.budget.highWater, 2);
+        assert.equal(station.budget.highWaterReached, true);
+        assert.ok(wallMs <= 2200, '八项工作两秒预算须在含余量内办完');
+        assert.ok(station.budget.readoutMs < 400, '截止到读出最终清单不得超过 400 毫秒');
+        assert.deepEqual(station.counts, { completed: 5, 'started-timeout': 2, 'not-started': 1 });
+        const stateOf = (id) => station.jobs.find((job) => job.id === id);
+        assert.equal(stateOf('slow-quiet').state, 'not-started');
+        assert.equal(stateOf('slow-quiet').attempts, 0);
+        assert.equal(stateOf('slow-full-a').state, 'started-timeout');
+        assert.equal(stateOf('slow-full-a').receiptId, null);
+        assert.equal(stateOf('drift-full').verdict, 'rejected');
+        const readback = must('list', '--store', directory, '--limit', '20');
+        assert.equal(readback.items.filter((item) => item.valid).length, 5);
+        const driftId = stateOf('drift-full').receiptId;
+        assert.equal(must('verify', driftId, '--store', directory).verdict, 'rejected');
+        const widened = must('resume', 'fixtures/station/mixed.json', '--store', directory, '--deadline', '5000');
+        assert.equal(widened.resumed.adopted.length, 5);
+        assert.deepEqual([...widened.resumed.pending].sort(),
+            ['slow-full-a', 'slow-full-b', 'slow-quiet']);
+        let finalReport = widened;
+        for (let round = 0; round < 4 && finalReport.resumed.pending.length > 0; round += 1) {
+            finalReport = must('resume', 'fixtures/station/mixed.json', '--store', directory, '--deadline', '5000');
+        }
+        assert.deepEqual(finalReport.resumed.pending, []);
+        const idOf = (id) => finalReport.jobs.find((job) => job.id === id).receiptId;
+        const stable = must('admit', idOf('stable-full'), idOf('slow-full-a'), '--store', directory);
+        assert.equal(stable.fullyAdmitted, true);
+        const rejected = must('admit', idOf('stable-full'), idOf('drift-full'), '--store', directory);
+        assert.equal(rejected.fullyAdmitted, false);
+        console.log('OBSERVED ' + JSON.stringify({
+            choice: 'station', highWater: station.budget.highWater,
+            counts: station.counts, readoutMs: station.budget.readoutMs, wallMs,
+            adopted: widened.resumed.adopted.length, admitted: stable.fullyAdmitted,
+        }));
+    } else if (selected && Object.hasOwn(scenarios, selected)) await observe(directory, selected);
     else {
-        assert.ok(selected === undefined || selected === 'handoff' || selected === 'edge', '未知场景');
+        assert.ok(selected === undefined || selected === 'handoff' || selected === 'edge'
+            || selected === 'station', '未知场景');
         if (selected === 'edge') {
             const current = await observe(directory, 'current');
             const normal = must('code', current.id, '--store', directory, '--scenario', 'edge', '--request', 'default');

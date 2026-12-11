@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "name": "mixed-acceptance",
+  "concurrency": 2,
+  "deadlineMs": 2000,
+  "jobs": [
+    { "id": "stable-full", "image": "candidate", "plan": "../full.json" },
+    { "id": "stable-quiet", "image": "candidate", "plan": "../quiet.json" },
+    { "id": "old-scope", "image": "legacy", "plan": "../legacy.json" },
+    { "id": "old-full", "image": "legacy", "plan": "../full.json" },
+    { "id": "drift-full", "image": "drift", "plan": "../full.json" },
+    { "id": "slow-full-a", "image": "laggard", "plan": "../full.json" },
+    { "id": "slow-full-b", "image": "laggard", "plan": "../full.json" },
+    { "id": "slow-quiet", "image": "laggard", "plan": "../quiet.json" }
+  ]
+}

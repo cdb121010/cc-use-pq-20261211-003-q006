@@ -20,7 +20,28 @@ node src/main.mjs image candidate
 node src/main.mjs run candidate --plan fixtures/full.json --store .receipts
 node src/main.mjs run legacy --plan fixtures/legacy.json --store .receipts
 node src/main.mjs matrix candidate legacy drift --plan fixtures/full.json --store .receipts
+node src/main.mjs station fixtures/station/mixed.json --store .receipts
+node src/main.mjs resume fixtures/station/mixed.json --store .receipts --deadline 5000
+node src/main.mjs admit ID ID --store .receipts
 ```
+
+## 并行工位与统一截止
+
+多份构件共用同一联调工位时，办理清单（schema 1，见 `fixtures/station/mixed.json`）给出 `concurrency` 并行上限、`deadlineMs` 统一截止和 `jobs` 工作项；每项工作引用一个台架构件和一份工况文件，工况路径相对办理清单解析。`station` 按固定并行上限调度，每个尝试只能使用剩余时间作为探针预算，截止一到不再启动新尝试。慢项按三种状态准确区分：
+
+| 状态 | 含义 |
+| --- | --- |
+| `completed` | 尝试在截止内正常退出并出具回执，附 `verdict` 和回执编号 |
+| `started-timeout` | 探针已启动但未在统一截止内完成，被超时收走，没有运行物证 |
+| `not-started` | 截止前始终没有拿到工位，`attempts` 为 0 |
+
+后两者只进入 `incomplete` 挂起，不写 `verdict`、不出回执，因此从未运行的一条不会被记成接口不合格。工作项完成即随收随档，操作员在其他慢探针运行期间就能用 `list`、`verify`、`inspect` 回查已经确证的独立偏差；报告的 `budget.highWater` 记录实际并发高水，并以 `highWaterReached` 标明是否达到配置的并行上限，`readoutMs` 是从全部尝试结束到读出最终清单的耗时。
+
+`resume` 办理同一份清单时，先按构件名和工况指纹从上一轮回执（或 `--from ID,ID` 指定范围）认领仍覆盖同一尝试的工作项，标记为 `adopted` 且不重跑，只对未办范围发起新尝试。已出具的原件和回执由内容寻址档案保护，新尝试只能复用、不能覆盖。再次 `resume` 可逐轮收敛，直到 `pending` 为空。
+
+`admit ID ID` 对两份回执做完整准入对照：工况计划和探针一致、两份尝试都覆盖各自全部要求工况（`matrixComplete`）、两侧均 `qualified` 且行为没有差异，四项闸门同时满足才 `fullyAdmitted`。任一尝试处于 `started-timeout` 或 `not-started` 时，工位级对照只返回 `held` 挂起而不下接口结论。
+
+随仓库构建的台架构件除 `candidate`（稳定）、`legacy`（旧接口）、`drift`（同版本读数偏差）外，新增 `laggard`（迟滞）：其新版入口每次调用停顿 450ms，读数与 `candidate` 完全一致，只在耗时上不同，用于统一截止下的超时分级演练。
 
 工况文件是 schema 1 的 JSON 对象，含 `name`、`target` 和 `cases`。每个工况有短标识 `id`，以及 0–4500 的 `count`、0–50 的 `spread`、50–150 的 `gain`。同一清单最多 32 项，重复标识会被拒绝。目标 `legacy-only` 要求显式旧版，`coexist` 还要求默认查找到新版和显式新版两个入口。
 
@@ -32,6 +53,9 @@ node src/main.mjs matrix candidate legacy drift --plan fixtures/full.json --stor
 
 | 命令 | 用途 |
 | --- | --- |
+| `station FILE --store DIR [--deadline N]` | 按办理清单的并行上限和统一截止办理工作项 |
+| `resume FILE --store DIR [--deadline N] [--from ID,ID]` | 认领上一轮源档后续办未办范围，不覆盖已出具回执 |
+| `admit ID ID --store DIR` | 两份尝试的完整准入闸门，未跑完的只挂起 |
 | `verify ID --store DIR` | 从留存构件和运行证物重算资格 |
 | `inspect ID --store DIR --scenario CASE --request VERSION` | 查看单条实测、预期和位置 |
 | `code ID --store DIR --scenario CASE --request VERSION` | 查对应指令字节、可执行区和函数摘要 |
